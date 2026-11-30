@@ -15,7 +15,7 @@
 <link rel="manifest" href="gasto.webmanifest">
 <link rel="icon" type="image/png" sizes="512x512" href="gasto-512.png">
 <link rel="apple-touch-icon" sizes="180x180" href="gasto-180.png">
-<script>window.FIN_API = "https://script.google.com/macros/s/AKfycbzz3-O6CLLgCxMk5bu5AgXvcWzKHhXd83sPtjtNrvbbQlkhQPZLVXd6CweqA4RU8q71/exec"; window.FIN_VER = 'ef8ae3e0886b'; window.FIN_RAPIDO = true;</script>
+<script>window.FIN_API = "https://script.google.com/macros/s/AKfycbzz3-O6CLLgCxMk5bu5AgXvcWzKHhXd83sPtjtNrvbbQlkhQPZLVXd6CweqA4RU8q71/exec"; window.FIN_VER = 'b52ab1eaba23'; window.FIN_RAPIDO = true;</script>
 <script>(function () {
   var V = window.FIN_VER, nueva = '', toco = false, ultimo = 0, avisada = '';
   function intento() { try { return (sessionStorage.getItem('fin-ver') || '').split('|'); } catch (e) { return null; } }
@@ -363,11 +363,14 @@ const fa = factorAjuste(a, A);
 return { a, A, monto: montoRec(r, A, a), antes: montoRec(r, addM(A, -1), a), pct: (fa.f - 1) * 100, meses: fa.meses.map(m => ({ m, ...inflMes(m) })) };
 }
 const variableDe = (r, p) => { const v = cfg('var:' + r.id + ':' + p); return v != null && v !== '' && !isNaN(v) ? Number(v) : Number(r.monto) || 0; };
+const saltado = (id, p) => cfg('saltar:' + id + ':' + p) != null;
+const saltadosDe = id => S.data.Config.map(c => String(c.id)).filter(k => k.startsWith('saltar:' + id + ':')).map(k => k.slice(-7)).filter(p => /^\d{4}-\d{2}$/.test(p)).sort();
 function recMontoEn(id, p) {
 const r = S.data.Recurrentes.find(x => x.id === id);
 if (!r || r.activo === false) return 0;
 const ov = S.data.Movimientos.find(m => m.recurrenteId === id && m.periodo === p);
 if (ov) return toARS(Number(ov.monto) || 0, ov.moneda || 'ARS');
+if (saltado(id, p)) return 0;
 const meses = mesesDe(r), pm = r.sigMes ? addM(p, -1) : p;
 if (meses.length && !meses.includes(Number(pm.slice(5)))) return 0;
 if ((r.desde && p < r.desde) || (r.hasta && p > r.hasta)) return 0;
@@ -478,6 +481,7 @@ if (r.desde && p < r.desde) continue;
 if (r.hasta && p > r.hasta) continue;
 if (p < ini) continue;
 if (overrides.has(r.id + '|' + p)) continue;
+if (saltado(r.id, p)) continue;
 const f = r.dia === 'ultimo_habil' ? lastBiz(pm) : dayIn(pm, Number(r.dia) || 1);
 const fx = formulaEn(r, p);
 const card = cardOf(r.medio), moneda = fx ? 'ARS' : r.moneda || 'ARS', orig = fx ? fx.total : montoRec(r, p);
@@ -1350,14 +1354,14 @@ ${tab !== 'patrimonio' ? '' : panelPatrimonio()}`;
 }
 function viewFijos() {
 const Mf = S.month || ymOf(S.today);
-const montoMes = r => { const fx = formulaEn(r, Mf); return fx ? fx.total : montoRec(r, Mf); };
+const montoMes = r => { if (saltado(r.id, Mf)) return 0; const fx = formulaEn(r, Mf); return fx ? fx.total : montoRec(r, Mf); };
 const rec = S.data.Recurrentes.slice().sort((a, b) => toARS(montoMes(b), b.moneda) - toARS(montoMes(a), a.moneda));
 const ing = rec.filter(r => r.tipo === 'ingreso'), gas = rec.filter(r => r.tipo === 'gasto');
 const tot = l => sum(l.filter(r => r.activo !== false && !mesesDe(r).length), r => toARS(montoMes(r), r.moneda));
-const row = r => `<button class="row ${r.activo === false ? 'done' : ''}" data-act="rec" data-id="${r.id}">
+const row = r => `<button class="row ${r.activo === false || saltado(r.id, Mf) ? 'done' : ''}" data-act="rec" data-id="${r.id}">
 <span class="emo">${esc(catOf(r.categoria).emoji)}</span>
-<span class="rbody"><span class="rtitle">${esc(r.descripcion)}</span><span class="rsub">${r.sigMes ? 'Para el mes siguiente · ' : ''}${mesesDe(r).length ? `Solo ${mesesTexto(mesesDe(r))} · ` : ''}${r.dia === 'ultimo_habil' ? 'Último día hábil' : `Día ${r.dia}`} · ${esc(medioName(r.medio))}${r.hasta ? ` · hasta ${mesAnio(r.hasta)}` : ''}${(() => { const fx = formulaEn(r, Mf); return fx ? ` · ${String(fx.pct).replace(".", ",")}% de ${fx.ids.map(id => esc((S.data.Recurrentes.find(x => x.id === id) || {}).descripcion || id)).join(' + ')} (${money(fx.parte)}) + variable ${money(fx.variable)}` : ''; })()}${(() => { const x = proxAjuste(r); if (!x) return ''; const A = r.sigMes ? addM(x.A, -1) : x.A; return ` · ${r.tipo === 'ingreso' ? 'Aumento' : 'Ajusta'} por IPC cada ${x.a.cada} meses · ${r.sigMes ? 'cobro de ' : ''}${mesC(A)} ${A.slice(2, 4)}: ≈ ${money(x.monto)} (+${nf2.format(x.pct)}%, IPC ${ipcRango(x)})`; })()}</span></span>
-<span class="ramt num ${r.tipo === 'ingreso' ? 'in' : ''}">${r.moneda === 'USD' ? `${usd(Number(r.monto))}<small>${money(toARS(Number(r.monto), 'USD'))}</small>` : money(montoMes(r))}</span></button>`;
+<span class="rbody"><span class="rtitle">${esc(r.descripcion)}</span><span class="rsub">${saltado(r.id, Mf) ? `No se paga en ${mesL(Mf)} · ` : ''}${r.sigMes ? 'Para el mes siguiente · ' : ''}${mesesDe(r).length ? `Solo ${mesesTexto(mesesDe(r))} · ` : ''}${r.dia === 'ultimo_habil' ? 'Último día hábil' : `Día ${r.dia}`} · ${esc(medioName(r.medio))}${r.hasta ? ` · hasta ${mesAnio(r.hasta)}` : ''}${(() => { const fx = formulaEn(r, Mf); return fx ? ` · ${String(fx.pct).replace(".", ",")}% de ${fx.ids.map(id => esc((S.data.Recurrentes.find(x => x.id === id) || {}).descripcion || id)).join(' + ')} (${money(fx.parte)}) + variable ${money(fx.variable)}` : ''; })()}${(() => { const x = proxAjuste(r); if (!x) return ''; const A = r.sigMes ? addM(x.A, -1) : x.A; return ` · ${r.tipo === 'ingreso' ? 'Aumento' : 'Ajusta'} por IPC cada ${x.a.cada} meses · ${r.sigMes ? 'cobro de ' : ''}${mesC(A)} ${A.slice(2, 4)}: ≈ ${money(x.monto)} (+${nf2.format(x.pct)}%, IPC ${ipcRango(x)})`; })()}</span></span>
+<span class="ramt num ${r.tipo === 'ingreso' ? 'in' : ''}">${r.moneda === 'USD' && !saltado(r.id, Mf) ? `${usd(Number(r.monto))}<small>${money(toARS(Number(r.monto), 'USD'))}</small>` : money(montoMes(r))}</span></button>`;
 const tab = subTab('fijos');
 return `
 <div class="hello"><span><b>Fijos y cuentas</b></span>${tab === 'fijos' ? '<button class="link" data-act="rec" data-id="">Agregar fijo</button>' : tab === 'cuentas' ? '<button class="link" data-act="cuenta" data-id="">Agregar cuenta</button>' : ''}</div>
@@ -1367,7 +1371,7 @@ ${tab !== 'fijos' ? '' : `<div class="flow"><div>
 <div><span class="lbl">Ingresos fijos</span><b class="num post">${money(tot(ing))}</b><small>por mes</small></div>
 <div><span class="lbl">Gastos fijos</span><b class="num">${money(tot(gas))}</b><small>por mes</small></div>
 <div><span class="lbl">Neto fijo</span><b class="num ${tot(ing) - tot(gas) < 0 ? 'negt' : ''}">${money(tot(ing) - tot(gas))}</b><small>antes de cuotas y gastos variables</small></div>
-<p class="hint" style="grid-column:1 / -1;margin:0">Se repiten automáticamente todos los meses. Para cambiar el monto de un solo mes, tocá el movimiento desde Inicio.</p>
+<p class="hint" style="grid-column:1 / -1;margin:0">Se repiten automáticamente todos los meses. Para cambiar el monto de un solo mes, o no pagarlo ese mes, tocá el movimiento desde Inicio.</p>
 </section>
 <section class="panel">
 <div class="ph"><h2>Ingresos</h2><span class="meta num">${money(tot(ing))} por mes</span></div>
@@ -2981,7 +2985,10 @@ const catList = S.data.Categorias.filter(c => c.tipo === F.tipo);
 if (!catList.some(c => c.id === F.categoria)) F.categoria = (catList[0] || {}).id || '';
 const medios = F.tipo === 'gasto' ? [...cards().map(c => ({ v: c.id, html: esc(c.nombre) })), ...mediosList()] : mediosList();
 if (!medios.some(x => x.v === F.medio)) F.medio = (medios[0] || {}).v || '';
+const salt = editing ? saltadosDe(r.id) : [];
 body.innerHTML = `
+${salt.length ? `<div class="f"><span class="lbl">No se paga en</span><div class="chips">${salt.map(p => `<button type="button" class="chip" data-volver="${p}" aria-pressed="true">${cap(mesL(p))} ${p.slice(0, 4)} ✕</button>`).join('')}</div>
+<p class="hint" style="margin-top:4px">Tocá un mes para volver a pagarlo.</p></div>` : ''}
 ${seg('tipo', [{ v: 'gasto', html: 'Gasto' }, { v: 'ingreso', html: 'Ingreso' }], F.tipo)}
 <div class="f"><div class="amount"><span>${F.moneda === 'USD' ? 'US$' : '$'}</span><input data-f="montoStr" inputmode="decimal" placeholder="0" value="${esc(F.montoStr)}" aria-label="Monto por mes"></div>
 <div style="margin-top:10px">${seg('moneda', [{ v: 'ARS', html: 'Pesos' }, { v: 'USD', html: 'Dólares' }], F.moneda, true)}</div></div>
@@ -3012,6 +3019,8 @@ ${(() => { const v = parseAmount(F.montoStr); if (!(v > 0) || !/^\d{4}-\d{2}$/.t
 ${editing ? `<button class="btn ghost" id="r-del">Borrar fijo</button>` : ''}</div>`;
 bindForm(body, F, draw);
 catNuevaBind(body, F, draw);
+body.querySelectorAll('[data-volver]').forEach(b => b.addEventListener('click', () =>
+removeRow('Config', 'saltar:' + r.id + ':' + b.dataset.volver, `${r.descripcion} se vuelve a pagar en ${mesL(b.dataset.volver)}`)));
 body.querySelectorAll('[data-mes]').forEach(b => b.addEventListener('click', () => {
 const m = b.dataset.mes;
 F.meses = F.meses.includes(m) ? F.meses.filter(x => x !== m) : [...F.meses, m];
@@ -3098,8 +3107,12 @@ ${it ? `<p class="hint" style="font-size:15px">Estado: ${estadoPill(it)}</p>` : 
 ${canPay ? `<button class="btn primary" id="i-pay">${isIn ? (est.st === 'pagado' ? 'Desmarcar cobro' : 'Marcar como cobrado') : (est.st === 'pagado' ? 'Desmarcar pago' : 'Marcar como pagado')}</button>` : ''}
 ${e.formula ? `<button class="btn" id="i-var" style="padding:14px">Cambiar el variable de ${mesL(e.recPeriodo)}</button>` : ''}
 <button class="btn ${canPay || e.formula ? '' : 'primary'}" id="i-adj" ${canPay || e.formula ? 'style="padding:14px"' : ''}>${e.formula ? 'Reemplazar el total' : 'Cambiar el monto'} solo en ${mesL(e.recPeriodo)}</button>
+${!isIn ? `<button class="btn" id="i-skip" style="padding:14px">No pagar en ${mesL(e.recPeriodo)}</button>` : ''}
 <button class="btn" id="i-edit" style="padding:14px">Editar el fijo (todos los meses)</button>
-</div>`;
+</div>
+${!isIn ? `<p class="hint" style="margin-top:10px">"No pagar" lo saca solo de ${mesL(e.recPeriodo)}; los demás meses siguen igual. Se revierte desde Fijos, tocando el fijo.</p>` : ''}`;
+const skip = body.querySelector('#i-skip');
+if (skip) skip.onclick = () => save('Config', { id: 'saltar:' + r.id + ':' + e.recPeriodo, valor: '1' }, `${r.descripcion} no se paga en ${mesL(e.recPeriodo)}`, [], true);
 const pay = body.querySelector('#i-pay');
 if (pay) pay.onclick = () => { closeSheet(); togglePay(it); };
 const iv = body.querySelector('#i-var');
