@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-<script>window.FIN_API = "https://script.google.com/macros/s/AKfycbzz3-O6CLLgCxMk5bu5AgXvcWzKHhXd83sPtjtNrvbbQlkhQPZLVXd6CweqA4RU8q71/exec"; window.FIN_VER = 'acfcca570ce4';</script>
+<script>window.FIN_API = "https://script.google.com/macros/s/AKfycbzz3-O6CLLgCxMk5bu5AgXvcWzKHhXd83sPtjtNrvbbQlkhQPZLVXd6CweqA4RU8q71/exec"; window.FIN_VER = '07b862c7833d';</script>
 <script>(function () {
   var V = window.FIN_VER, nueva = '', toco = false, ultimo = 0, avisada = '';
   function intento() { try { return (sessionStorage.getItem('fin-ver') || '').split('|'); } catch (e) { return null; } }
@@ -589,6 +589,17 @@ function opMonto(o) {
 const q = Number(o.cantidad) || 0, p = Number(o.precio) || 0, com = Number(o.comision) || 0;
 return o.tipo === 'compra' ? -(q * p / factorDe(o.clase) + com) : (o.tipo === 'renta' ? p : q * p / factorDe(o.clase)) - com;
 }
+function transfEn(t, c) {
+const monto = Number(t.monto) || 0, mon = c.moneda || 'ARS';
+let s = 0;
+if (t.origen === c.id) s -= monto;
+if (t.destino === c.id) {
+const md = Number(t.montoDestino);
+s += t.montoDestino !== '' && t.montoDestino != null && md > 0 ? md
+: inCur(monto, ((S.data.Cuentas || []).find(x => x.id === t.origen) || {}).moneda || 'ARS', mon);
+}
+return s;
+}
 function saldoCuenta(c, hasta) {
 if (!hasSaldo(c)) return null;
 const F = c.fecha || S.today, mon = c.moneda || 'ARS';
@@ -601,6 +612,7 @@ const st = estadoEv(e);
 if (st.st === 'pagado' && st.cuenta === c.id && inRange(st.fecha, st.ts)) s += (e.tipo === 'ingreso' ? 1 : -1) * inCur(e.orig, e.moneda, mon);
 }
 for (const o of S.data.Operaciones || []) if (o.cuentaId === c.id && inRange(o.fecha, o.ts)) s += inCur(opMonto(o), o.moneda || 'ARS', mon);
+for (const t of S.data.Transferencias || []) if ((t.origen === c.id || t.destino === c.id) && inRange(t.fecha, t.ts)) s += transfEn(t, c);
 const metasActivas = new Set((S.data.Metas || []).filter(m => m.activo !== false).map(m => m.id));
 for (const ap of S.data.Aportes || []) {
 if (ap.cuentaId !== c.id || ap.fecha > hasta || !metasActivas.has(ap.metaId)) continue;
@@ -992,7 +1004,8 @@ hero = `<section class="hero">
 }
 const accts = `<div class="accts">${cuentas().map(c => `<button class="acct" data-act="cuenta" data-id="${esc(c.id)}">
 <span>${esc(c.nombre)}</span><b class="num">${hasSaldo(c) ? fmtAcct(c) : 'Cargar'}</b><small>${!hasSaldo(c) ? 'sin saldo' : 'saldo a hoy'}</small></button>`).join('')}
-<button class="acct add" data-act="cuenta" data-id="" aria-label="Agregar cuenta">＋</button></div>`;
+${cuentas().length > 1 ? '<button class="acct add" data-act="transf" data-id="" aria-label="Transferir entre cuentas" title="Transferir entre cuentas">⇄</button>' : ''}
+<button class="acct add" data-act="cuenta" data-id="" aria-label="Agregar cuenta" title="Agregar cuenta">＋</button></div>`;
 const monthItems = M >= cur ? withRunning(monthsBetween(cur, M)).pop() : cashItems(M);
 const outs = monthItems.filter(i => !i.in), ins = monthItems.filter(i => i.in);
 const totIn = sum(ins, i => i.monto), totCob = sum(ins.filter(i => i.estado && i.estado.st === 'pagado'), i => i.monto);
@@ -1393,8 +1406,21 @@ ${tab !== 'cuentas' ? '' : `<section class="panel">
 <span class="emo">${c.moneda === 'USD' ? '💵' : '🏦'}</span>
 <span class="rbody"><span class="rtitle">${esc(c.nombre)}</span><span class="rsub">${hasSaldo(c) ? `Saldo cargado el ${fmtDate(c.fecha)}, más lo que pasó después` : 'Sin saldo cargado'}${cards().some(k => k.cuentaId === c.id) ? ' · paga ' + cards().filter(k => k.cuentaId === c.id).map(k => k.nombre).join(', ') : ''}</span></span>
 <span class="ramt num">${hasSaldo(c) ? fmtAcct(c) : '—'}</span></button>`).join('') || '<div class="empty">Sin cuentas.</div>'}</div>
+</section>
+<section class="panel">
+<div class="ph"><h2>Transferencias entre cuentas</h2>${cuentas().length > 1 ? '<button class="link" data-act="transf" data-id="">Nueva transferencia</button>' : ''}</div>
+<div class="rowgrid">${transfLista().map(transfRow).join('') || '<div class="empty">Sin transferencias. Sirven para pasar dinero de una cuenta a otra, o comprar y vender dólares, sin que cuente como gasto.</div>'}</div>
 </section>`}
 `;
+}
+const transfLista = () => (S.data.Transferencias || []).slice().sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : (Number(b.ts) || 0) - (Number(a.ts) || 0));
+function transfRow(t) {
+const mo = monCuenta(t.origen), md = monCuenta(t.destino), m = Number(t.monto) || 0, d = Number(t.montoDestino) || 0;
+const cambio = mo !== md && d > 0;
+return `<button class="row" data-act="transf" data-id="${esc(t.id)}">
+<span class="emo">${cambio ? '💵' : '⇄'}</span>
+<span class="rbody"><span class="rtitle">${esc(medioName(t.origen))} → ${esc(medioName(t.destino))}</span><span class="rsub">${fmtDate(t.fecha)}${cambio ? ` · ${md === 'USD' ? 'Compra' : 'Venta'} de dólares a ${money(mo === 'ARS' ? m / d : d / m)}` : ''}${t.nota ? ' · ' + esc(t.nota) : ''}</span></span>
+<span class="ramt num">${cambio ? `${fmtMon(m, mo)}<small>${fmtMon(d, md)}</small>` : fmtMon(m, mo)}</span></button>`;
 }
 function viewAjustes() {
 return `
@@ -3180,6 +3206,48 @@ if (del) del.onclick = () => save('Cuentas', { ...c, activo: false }, 'Cuenta oc
 draw();
 });
 }
+const monCuenta = id => (cuentaOf(id) || {}).moneda || 'ARS';
+function openTransf(t) {
+const editing = !!t, cs = cuentas();
+t = t || {};
+if (cs.length < 2) { toast('Se necesitan al menos dos cuentas para transferir.'); return; }
+const F = { origen: t.origen || store.get('lastTrDe') || cs[0].id, destino: t.destino || store.get('lastTrA') || cs[1].id,
+montoStr: amountInput(t.monto), destStr: amountInput(t.montoDestino), fecha: t.fecha || S.today, nota: t.nota || '' };
+openSheet(editing ? 'Editar transferencia' : 'Transferir entre cuentas', body => {
+const draw = soft => {
+if (!cs.some(c => c.id === F.origen)) F.origen = cs[0].id;
+if (F.destino === F.origen || !cs.some(c => c.id === F.destino)) F.destino = cs.find(c => c.id !== F.origen).id;
+const mo = monCuenta(F.origen), md = monCuenta(F.destino), cambio = mo !== md;
+const a = parseAmount(F.montoStr), b = parseAmount(F.destStr);
+const hint = cambio && a > 0 && b > 0 ? `Tipo de cambio: <b class="num">${money(mo === 'ARS' ? a / b : b / a)}</b> por dólar.` : '';
+if (soft) { const h = body.querySelector('#tr-hint'); if (h) h.innerHTML = hint; return; }
+const item = c => ({ v: c.id, html: esc(c.nombre) });
+body.innerHTML = `
+<div class="f"><span class="lbl">${cambio ? 'Monto que sale' : 'Monto'}</span><div class="amount"><span>${mo === 'USD' ? 'US$' : '$'}</span><input data-f="montoStr" data-live="1" inputmode="decimal" placeholder="0" value="${esc(F.montoStr)}" aria-label="Monto"></div></div>
+<div class="f"><span class="lbl">Sale de</span>${chips('origen', cs.map(item), F.origen)}</div>
+<div class="f"><span class="lbl">Entra en</span>${chips('destino', cs.filter(c => c.id !== F.origen).map(item), F.destino)}</div>
+${cambio ? `<div class="f"><label for="tr-d">Monto que llega, en ${md === 'USD' ? 'dólares' : 'pesos'}</label><input id="tr-d" class="in-text num" inputmode="decimal" data-f="destStr" data-live="1" placeholder="0" value="${esc(F.destStr)}">
+<p class="hint" id="tr-hint">${hint}</p></div>` : ''}
+<div class="two f"><div><label class="lbl" for="tr-f">Fecha</label><input id="tr-f" type="date" class="in-text" data-f="fecha" value="${esc(F.fecha)}"></div>
+<div><label class="lbl" for="tr-n">Nota (opcional)</label><input id="tr-n" class="in-text" data-f="nota" value="${esc(F.nota)}"></div></div>
+<p class="hint">No cuenta como gasto ni como ingreso: el monto pasa de una cuenta a la otra.${cambio ? ' Con cuentas en monedas distintas queda registrada la compra o venta de dólares.' : ''}</p>
+<div class="actions"><button class="btn primary" id="tr-save">${editing ? 'Guardar cambios' : 'Guardar transferencia'}</button>
+${editing ? '<button class="btn ghost" id="tr-del">Borrar transferencia</button>' : ''}</div>`;
+bindForm(body, F, draw);
+body.querySelector('#tr-save').onclick = () => {
+const m = parseAmount(F.montoStr), d = parseAmount(F.destStr);
+if (!(m > 0)) { toast('Ingresá el monto.'); body.querySelector('[data-f="montoStr"]').focus(); return; }
+if (cambio && !(d > 0)) { toast('Ingresá el monto que llega.'); body.querySelector('#tr-d').focus(); return; }
+store.set('lastTrDe', F.origen); store.set('lastTrA', F.destino);
+save('Transferencias', { ...t, fecha: F.fecha || S.today, origen: F.origen, destino: F.destino, monto: m, montoDestino: cambio ? d : '',
+nota: F.nota.trim(), creado: t.creado || S.today, ts: t.ts || Date.now() }, 'Transferencia guardada');
+};
+const del = body.querySelector('#tr-del');
+if (del) del.onclick = () => removeRow('Transferencias', t.id, 'Transferencia borrada');
+};
+draw();
+});
+}
 function openCard(card) {
 const editing = !!card;
 card = card || {};
@@ -3550,6 +3618,7 @@ try { if (cfg('look') !== l) setData(await call('apiUpsert', 'Config', { id: 'lo
 },
 card: el => openCard(cardOf(el.dataset.card)),
 cuenta: el => openCuenta(cuentaOf(el.dataset.id)),
+transf: el => openTransf((S.data.Transferencias || []).find(x => x.id === el.dataset.id)),
 pay: el => togglePay(S.payItems[Number(el.dataset.i)]),
 det: el => { const d = S.det[Number(el.dataset.i)]; if (d) openDetalle(d); },
 cal: el => irAMes(el.dataset.m),
