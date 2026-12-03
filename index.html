@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-<script>window.FIN_API = "https://script.google.com/macros/s/AKfycbzz3-O6CLLgCxMk5bu5AgXvcWzKHhXd83sPtjtNrvbbQlkhQPZLVXd6CweqA4RU8q71/exec"; window.FIN_VER = 'b52ab1eaba23';</script>
+<script>window.FIN_API = "https://script.google.com/macros/s/AKfycbzz3-O6CLLgCxMk5bu5AgXvcWzKHhXd83sPtjtNrvbbQlkhQPZLVXd6CweqA4RU8q71/exec"; window.FIN_VER = 'acfcca570ce4';</script>
 <script>(function () {
   var V = window.FIN_VER, nueva = '', toco = false, ultimo = 0, avisada = '';
   function intento() { try { return (sessionStorage.getItem('fin-ver') || '').split('|'); } catch (e) { return null; } }
@@ -1135,23 +1135,27 @@ const open = it.ev ? `data-act="ev" data-i="${S.ev.indexOf(it.ev)}"` : it.card ?
 const chk = it.est ? '<span class="chk ph-chk" aria-hidden="true">≈</span>'
 : `<button class="chk ${paid ? 'on' : ''} ${e && e.st === 'pendiente' ? (it.in ? 'wait' : 'due') : ''}" data-act="pay" data-i="${i}" aria-pressed="${paid}" aria-label="${it.in ? (paid ? 'Desmarcar cobro' : 'Marcar como cobrado') : (paid ? 'Desmarcar pago' : 'Marcar como pagado')}: ${esc(it.nombre)}"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`;
 const tag = open ? 'button' : 'div';
+const conUsd = !!(it.stm && it.stm.usdPart);
 return `<div class="row pay ${paid ? 'paid' : ''}">${chk}
 <${tag} class="pay-main" ${open}>
 <span class="date"><b>${Number(it.fecha.slice(8))}</b><span>${mesC(ymOf(it.fecha))}</span></span>
-<span class="rbody"><span class="rtitle">${it.card ? `<span class="dot" style="background:${cardColor(it.card)}"></span>` : (it.emoji ? it.emoji + ' ' : '')}${esc(it.nombre)}</span><span class="rsub"${it.subTitle ? ` title="${esc(it.subTitle)}"` : ''}>${estadoPill(it)}${esc(it.sub)}</span></span>
-<span class="ramt num ${it.in ? 'in' : ''}">${it.in ? '+ ' : ''}${money(it.monto)}${showAfter && it.after != null ? `<small class="${it.after < 0 ? 'negt' : ''}">saldo ${money(it.after)}</small>` : ''}</span>
+<span class="rbody"><span class="rtitle">${it.card ? `<span class="dot" style="background:${cardColor(it.card)}"></span>` : (it.emoji ? it.emoji + ' ' : '')}${esc(it.nombre)}</span><span class="rsub"${it.subTitle ? ` title="${esc(it.subTitle)}"` : ''}>${estadoPill(it)}${esc(conUsd ? it.sub.replace(' · ' + partes(it.stm), '') : it.sub)}</span></span>
+<span class="ramt num ${it.in ? 'in' : ''}">${conUsd ? montoPartes(it.stm) : (it.in ? '+ ' : '') + money(it.monto)}${showAfter && it.after != null ? `<small class="${it.after < 0 ? 'negt' : ''}">saldo ${money(it.after)}</small>` : ''}</span>
 </${tag}></div>`;
 }
 const usdDe = stm => stm.usdPart || 0;
 const partes = stm => stm.usdPart ? `${money(stm.arsPart)} + ${usd(stm.usdPart)}` : money(stm.arsPart);
+const montoPartes = stm => !stm.usdPart ? money(stm.arsPart) : stm.arsPart ? `${money(stm.arsPart)}<small>+ ${usd(stm.usdPart)}</small>` : usd(stm.usdPart);
 function askPago(it) {
-const M = ymOf(S.today), u = it.card ? usdDe(it.stm) : 0;
+const M = ymOf(S.today), u = it.card ? usdDe(it.stm) : 0, ars = u ? it.stm.arsPart || 0 : 0;
+const parte = (lbl, v) => `<div><span class="lbl">${lbl}</span><b class="num" style="display:block;font-size:22px">${v}</b></div>`;
 const def = it.card ? it.card.cuentaId : it.ev && it.ev.medio;
 const F = { cuenta: cuentas().some(c => c.id === def) ? def : ((cuentas()[0] || {}).id || '-'), fecha: S.today, tcStr: amountInput(tcBase()), conTc: true };
 openSheet(`${it.in ? 'Registrar cobro' : 'Registrar pago'}: ${it.nombre}`, body => {
 const draw = () => {
 body.innerHTML = `
-<p class="hint" style="font-size:15px"><b class="num">${fmtMon(it.monto, 'ARS')}</b>${u ? ` (incluye ${usd(u)})` : ''}</p>
+${u ? `<div class="f ${ars ? 'two' : ''}">${ars ? parte('En pesos', money(ars)) : ''}${parte('En dólares', usd(u))}</div>`
+: `<p class="hint" style="font-size:15px"><b class="num">${fmtMon(it.monto, 'ARS')}</b></p>`}
 <div class="f"><span class="lbl">${it.in ? 'Cuenta de acreditación' : 'Cuenta de débito'}</span>
 ${chips('cuenta', [...cuentas().map(c => ({ v: c.id, html: esc(c.nombre) })), { v: '-', html: 'Sin efecto en los saldos' }], F.cuenta)}
 <p class="hint">${F.cuenta === '-' ? 'Queda registrado sin afectar el saldo de las cuentas (por ejemplo, si el saldo ya se actualizó manualmente).' : `Se ${it.in ? 'acredita en' : 'debita de'} ${esc(medioName(F.cuenta))} y actualiza el disponible.`}</p></div>
